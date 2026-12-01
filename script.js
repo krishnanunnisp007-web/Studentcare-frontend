@@ -44,6 +44,7 @@ const icons = {
       materials: [...initialMaterials],
       students: [...initialStudents],
       courses: JSON.parse(localStorage.getItem("studentcare-courses") || "[]"),
+      faculties: JSON.parse(localStorage.getItem("studentcare-faculties") || "[]"),
       assignments: JSON.parse(localStorage.getItem("studentcare-assignments") || "[]"),
       submissions: JSON.parse(localStorage.getItem("studentcare-submissions") || "[]"),
       reviews: JSON.parse(localStorage.getItem("studentcare-reviews") || "[]"),
@@ -68,7 +69,7 @@ const icons = {
       const roles = [
         ["student", "Student portal", "Open your registered course, study materials, and academic support.", "users"],
         ["faculty", "Faculty portal", "Share learning resources and support your students.", "book"],
-        ["admin", "Admin portal", "Add institution courses and register students.", "building"]
+        ["admin", "Admin portal", "Manage institution courses, students, and faculty accounts.", "building"]
       ];
       return `<div class="auth-page landing-page">
         <header class="landing-header">${authBrand()}<nav><a href="#portals">Portals</a><a href="#features">What you can do</a><button class="secondary-button" data-auth-screen="login" data-role="student">Sign in</button></nav></header>
@@ -87,7 +88,7 @@ const icons = {
       return `<div class="auth-page auth-form-page"><header class="auth-form-header">${authBrand()}<button class="hero-link" data-auth-screen="landing">← Back to home</button></header><main class="auth-layout">
         <section class="auth-aside"><span class="hero-pill"><span></span> WELCOME BACK</span><h1>Your studies<br>are waiting.</h1><p>Sign in to pick up where you left off and stay connected to your educational institution.</p><div class="auth-aside-points"><span>${icons.book}<b>All your learning resources</b></span><span>${icons.calendar}<b>Your classes and deadlines</b></span><span>${icons.chat}<b>Support when you need it</b></span></div><div class="auth-aside-decoration">✦</div></section>
         <section class="auth-form-card"><div class="auth-card-heading"><div class="auth-card-icon">${icons.logo}</div><span class="eyebrow">STUDENTCARE PORTAL</span><h2>Sign in to your account</h2><p>Choose your portal to continue.</p></div><div class="role-tabs" role="tablist" aria-label="Choose a portal">${Object.entries(roleNames).map(([role, label]) => `<button role="tab" aria-selected="${state.loginRole === role}" class="${state.loginRole === role ? "active" : ""}" data-login-role="${role}">${label}</button>`).join("")}</div><form id="login-form"><div class="form-field"><label for="login-email">${state.loginRole === "student" ? "Student email" : state.loginRole === "faculty" ? "Faculty email" : "Admin email"}</label><input id="login-email" name="email" type="email" placeholder="${state.loginRole === "student" ? "your-email@example.com" : state.loginRole === "faculty" ? "name@faculty.edu" : "admin@institution.edu"}" autocomplete="username" required></div><div class="form-field"><div class="password-label"><label for="login-password">${state.loginRole === "student" ? "Student ID" : "Password"}</label>${state.loginRole === "student" ? "" : '<a href="#" data-action="forgot-password">Forgot password?</a>'}</div><input id="login-password" name="password" type="${state.loginRole === "student" ? "text" : "password"}" placeholder="${state.loginRole === "student" ? "Enter your registered student ID" : "Enter your password"}" autocomplete="${state.loginRole === "student" ? "off" : "current-password"}" ${state.loginRole === "student" ? "" : "minlength=\"6\""} required></div><p class="auth-error" id="auth-error" role="alert"></p><button class="primary-button auth-submit" type="submit">Sign in to ${roleNames[state.loginRole]} portal <span>→</span></button></form><div class="demo-note">${icons.help}<span><b>Frontend preview</b> Sign-in is a UI demo and is not connected to your institution’s authentication service.</span></div>${state.loginRole === "student" ? '<p class="auth-switch">New students must be registered by the institution administrator.</p>' : '<p class="auth-switch">Need access? <button data-action="contact-admin">Contact your institution administrator</button></p>'}</section>
-      </main><footer class="auth-simple-footer">© 2026 StudentCare · Your institution, connected</footer></div>`;
+      </main><footer class="auth-simple-footer">© 2026 StudentCare . Your institution, connected</footer></div>`;
     }
     function bindAuthEvents() {
       document.querySelectorAll("[data-auth-screen]").forEach(button => button.addEventListener("click", event => {
@@ -106,6 +107,7 @@ const icons = {
         const data = new FormData(loginForm);
         const email = String(data.get("email")).trim();
         const registered = state.loginRole === "student" ? state.students.find(user => user.email.toLowerCase() === email.toLowerCase()) : null;
+        const faculty = state.loginRole === "faculty" ? state.faculties.find(user => user.email.toLowerCase() === email.toLowerCase()) : null;
         if (state.loginRole === "student" && !registered) {
           document.getElementById("auth-error").textContent = "No student profile is registered for this email. Please contact your administrator.";
           return;
@@ -114,8 +116,17 @@ const icons = {
           document.getElementById("auth-error").textContent = "The student ID does not match this registered email.";
           return;
         }
+        if (state.loginRole === "faculty" && (!faculty || String(data.get("password")) !== faculty.password)) {
+          document.getElementById("auth-error").textContent = "The faculty email or password is incorrect. Please contact your administrator if you need access.";
+          return;
+        }
         state.role = state.loginRole;
-        state.authUser = registered || { name: email.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, char => char.toUpperCase()), email };
+        if (faculty) {
+          const { password, ...facultyProfile } = faculty;
+          state.authUser = facultyProfile;
+        } else {
+          state.authUser = registered || { name: email.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, char => char.toUpperCase()), email };
+        }
         state.authenticated = true;
         state.screen = "portal";
         state.page = "Overview";
@@ -140,7 +151,7 @@ const icons = {
         ["Overview", "home"], ["Students", "users"], ["Assignments", "clipboard"], ["Study materials", "book"], ["My courses", "calendar"], ["Support", "help"]
       ];
       if (state.role === "admin") return [
-        ["Overview", "home"], ["Courses", "book"], ["Students", "users"]
+        ["Overview", "home"], ["Courses", "book"], ["Students", "users"], ["Faculty", "users"]
       ];
       return [
         ["Overview", "home"], ["My courses", "calendar"], ["Assignments", "clipboard"], ["Study materials", "book"], ["Course reviews", "chart"], ["Support", "help"]
@@ -159,7 +170,9 @@ const icons = {
     function currentUserNotifications() {
       return state.notifications.filter(notification =>
         notification.recipientRole === state.role &&
-        (state.role !== "student" || String(notification.recipientId) === String(state.authUser && state.authUser.id))
+        (state.role === "student"
+          ? String(notification.recipientId) === String(state.authUser && state.authUser.id)
+          : state.role !== "faculty" || !notification.recipientId || String(notification.recipientId) === String(state.authUser && state.authUser.id))
       );
     }
     function renderNotificationCenter() {
@@ -244,18 +257,22 @@ const icons = {
         </div>`;
     }
     function overviewFaculty() {
-      const studentCount = state.students.filter(student => state.courses.includes(student.course)).length;
-      return `${heading("Faculty workspace", "Share learning resources with institution-registered students.", `<button class="primary-button" data-action="upload">${icons.upload} Upload material</button>`)}
-        <div class="grid stats-grid">${stat(String(state.courses.length).padStart(2, "0"), "Available courses", "book")}${stat(String(studentCount).padStart(2, "0"), "Registered students", "users", "green")}${stat(String(state.materials.length).padStart(2, "0"), "Shared materials", "file", "blue")}</div>
-        <section class="card section-card"><div class="section-head"><div><h2>Recently shared materials</h2><p>Resources available to students</p></div><button class="text-button" data-page="Study materials">View all →</button></div><div class="materials-list">${materialRows(state.materials.slice(0, 4))}</div></section>`;
+      const course = state.authUser && state.authUser.course;
+      const students = state.students.filter(student => student.course === course);
+      const materials = state.materials.filter(material => material.course === course);
+      const subject = state.authUser && state.authUser.subject;
+      return `${heading("Faculty workspace", course ? `Subject: ${esc(subject || course)} · Your course: ${esc(course)}. Manage resources and students for this course.` : "No course has been assigned to your account.", `<button class="primary-button" data-action="upload" ${course ? "" : "disabled"}>${icons.upload} Upload material</button>`)}
+        <div class="grid stats-grid">${stat(course ? "01" : "00", "Assigned course", "book")}${stat(String(students.length).padStart(2, "0"), "Your students", "users", "green")}${stat(String(materials.length).padStart(2, "0"), "Shared materials", "file", "blue")}</div>
+        <section class="card section-card"><div class="section-head"><div><h2>Recently shared materials</h2><p>Resources for ${esc(course || "your assigned course")}</p></div><button class="text-button" data-page="Study materials">View all →</button></div><div class="materials-list">${materialRows(materials.slice(0, 4))}</div></section>`;
     }
     function overviewAdmin() {
-      const actions = `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="secondary-button" data-action="register-student" ${state.courses.length ? "" : "disabled"}>${icons.plus} Register student</button>${state.courses.length < 6 ? `<button class="primary-button" data-action="add-course">${icons.plus} Add course</button>` : ""}</div>`;
-      return `${heading("Administration overview", "Add up to six institution courses and register students individually.", actions)}
-        <div class="grid stats-grid">${stat(`${state.courses.length} / 6`, "Courses in catalog", "book")}${stat(String(state.students.length).padStart(2, "0"), "Registered students", "users", "green")}</div>
+      const actions = `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="secondary-button" data-action="register-student" ${state.courses.length ? "" : "disabled"}>${icons.plus} Register student</button><button class="secondary-button" data-action="add-faculty" ${state.courses.length ? "" : "disabled"}>${icons.plus} Add faculty</button>${state.courses.length < 6 ? `<button class="primary-button" data-action="add-course">${icons.plus} Add course</button>` : ""}</div>`;
+      return `${heading("Administration overview", "Manage institution courses, register students, and add faculty accounts.", actions)}
+        <div class="grid stats-grid">${stat(`${state.courses.length} / 6`, "Courses in catalog", "book")}${stat(String(state.students.length).padStart(2, "0"), "Registered students", "users", "green")}${stat(String(state.faculties.length).padStart(2, "0"), "Faculty accounts", "users", "blue")}</div>
         <div class="grid dashboard-grid">
           <section class="card section-card"><div class="section-head"><div><h2>Courses</h2><p>Add up to six courses from your approved list.</p></div><button class="text-button" data-page="Courses">Manage courses →</button></div>${courseList(state.courses.slice(0, 4))}</section>
           <section class="card section-card"><div class="section-head"><div><h2>Students</h2><p>Student records entered by your admin team.</p></div><button class="text-button" data-page="Students">View students →</button></div>${studentTable(state.students.slice(0, 4))}</section>
+          <section class="card section-card"><div class="section-head"><div><h2>Faculty</h2><p>Faculty assigned to institution courses.</p></div><button class="text-button" data-page="Faculty">Manage faculty →</button></div>${facultyTable(state.faculties.slice(0, 4))}</section>
         </div>`;
     }
     function overview() {
@@ -264,7 +281,10 @@ const icons = {
     function materialsPage() {
       const uploadAction = state.role === "faculty" ? `<button class="primary-button" data-action="upload">${icons.upload} Upload material</button>` : "";
       const studentCourse = state.role === "student" && state.authUser ? state.authUser.course : null;
-      const visibleMaterials = studentCourse ? state.materials.filter(item => item.course === studentCourse) : state.materials;
+      const facultyCourse = state.role === "faculty" && state.authUser ? state.authUser.course : null;
+      const visibleMaterials = state.role === "student" || state.role === "faculty"
+        ? state.materials.filter(item => item.course === (studentCourse || facultyCourse))
+        : state.materials;
       return `${heading("Study materials", state.role === "faculty" ? "Share and organize course resources for your students." : "All your course notes and learning resources, in one place.", uploadAction)}
         <section class="card section-card">
           <div class="toolbar"><div class="search-box">${icons.search}<input id="material-search" type="search" placeholder="Search materials or courses..." aria-label="Search materials"></div><select id="material-filter" class="filter-select" aria-label="Filter by resource type"><option value="all">All resources</option><option value="PDF">PDFs</option><option value="Slides">Slides</option><option value="Notes">Notes</option><option value="Link">Links</option></select></div>
@@ -273,25 +293,38 @@ const icons = {
     }
     function studentTable(items, full = true) {
       if (!items.length) return '<div class="empty-state">No students registered yet. Add each student from the admin portal.</div>';
-      return `<div class="table-wrap"><table><thead><tr><th>Student</th><th>Student ID</th><th>Course</th><th>Email</th>${state.role === "admin" ? "<th>Actions</th>" : ""}</tr></thead><tbody>${items.map(student => {
+      return `<div class="table-wrap"><table><thead><tr><th>Student</th><th>Student ID</th><th>Course</th><th>Email</th><th>Start date</th><th>End date</th>${state.role === "admin" ? "<th>Actions</th>" : ""}</tr></thead><tbody>${items.map(student => {
         const index = state.students.indexOf(student);
         const actions = state.role === "admin" ? `<td><div class="student-row-actions"><button class="secondary-button" data-action="edit-student" data-index="${index}">Edit</button><button class="secondary-button delete-student-button" data-action="delete-student" data-index="${index}">Delete</button></div></td>` : "";
-        return `<tr><td><div class="table-title">${esc(student.name)}</div></td><td>${esc(student.id)}</td><td>${esc(student.course || "Unassigned")}</td><td>${esc(student.email)}</td>${actions}</tr>`;
+        return `<tr><td><div class="table-title">${esc(student.name)}</div></td><td>${esc(student.id)}</td><td>${esc(student.course || "Unassigned")}</td><td>${esc(student.email)}</td><td>${esc(student.startDate || "Not set")}</td><td>${esc(student.endDate || "Not set")}</td>${actions}</tr>`;
       }).join("")}</tbody></table></div>`;
+    }
+    function facultyTable(items) {
+      if (!items.length) return '<div class="empty-state">No faculty accounts yet. Add a faculty member and assign a course.</div>';
+      return `<div class="table-wrap"><table><thead><tr><th>Faculty</th><th>Subject</th><th>Assigned course</th><th>Email</th><th>Actions</th></tr></thead><tbody>${items.map(faculty => {
+        const index = state.faculties.indexOf(faculty);
+        return `<tr><td><div class="table-title">${esc(faculty.name)}</div></td><td>${esc(faculty.subject || faculty.course)}</td><td>${esc(faculty.course)}</td><td>${esc(faculty.email)}</td><td><div class="student-row-actions"><button class="secondary-button delete-student-button" data-action="delete-faculty" data-index="${index}">Remove</button></div></td></tr>`;
+      }).join("")}</tbody></table></div>`;
+    }
+    function facultyPage() {
+      const availableCourses = state.courses.some(course => !state.faculties.some(faculty => faculty.course === course));
+      return `${heading("Faculty accounts", "Add faculty accounts and assign each person to one institution course.", `<button class="primary-button" data-action="add-faculty" ${availableCourses ? "" : "disabled"}>${icons.plus} Add faculty</button>`)}
+        <section class="card section-card">${facultyTable(state.faculties)}</section>`;
     }
     function studentsPage() {
       return `${heading("Student registrations", "Register students one at a time and assign each to a course.", `<button class="primary-button" data-action="register-student" ${state.courses.length ? "" : "disabled"}>${icons.plus} Register student</button>`)}
         <section class="card section-card"><div class="toolbar"><div class="search-box">${icons.search}<input id="student-search" type="search" placeholder="Search name, ID, course, or email..." aria-label="Search students"></div></div><div id="student-results">${studentTable(state.students)}</div></section>`;
     }
     function facultyStudentsPage() {
-      const courseCards = state.courses.map(course => {
+      const course = state.authUser && state.authUser.course;
+      const courseCards = course ? [course].map(course => {
         const students = state.students.filter(student => student.course === course);
         const rows = students.length
-          ? `<div class="table-wrap"><table><thead><tr><th>Student</th><th>Student ID</th><th>Student email</th></tr></thead><tbody>${students.map(student => `<tr><td>${esc(student.name)}</td><td>${esc(student.id)}</td><td>${esc(student.email)}</td></tr>`).join("")}</tbody></table></div>`
+          ? `<div class="table-wrap"><table><thead><tr><th>Student</th><th>Student ID</th><th>Student email</th><th>Start date</th><th>End date</th></tr></thead><tbody>${students.map(student => `<tr><td>${esc(student.name)}</td><td>${esc(student.id)}</td><td>${esc(student.email)}</td><td>${esc(student.startDate || "Not set")}</td><td>${esc(student.endDate || "Not set")}</td></tr>`).join("")}</tbody></table></div>`
           : '<div class="empty-state">No students are registered in this course yet.</div>';
         return `<section class="card section-card"><div class="section-head"><div><h2>${esc(course)}</h2><p>${students.length} registered student${students.length === 1 ? "" : "s"}</p></div></div>${rows}</section>`;
-      }).join("");
-      return `${heading("My students", "View students registered in each institution course.")}${courseCards || '<section class="card section-card"><div class="empty-state">The administrator has not added any courses yet.</div></section>'}`;
+      }).join("") : "";
+      return `${heading("My students", "View students registered in your assigned course.")}${courseCards || '<section class="card section-card"><div class="empty-state">The administrator has not assigned a course to your account yet.</div></section>'}`;
     }
     function assignmentCard(assignment, isFaculty) {
       const submissions = state.submissions.filter(submission => submission.assignmentId === assignment.id);
@@ -308,8 +341,10 @@ const icons = {
     }
     function assignmentsPage() {
       if (state.role === "faculty") {
-        const hasStudents = state.students.some(student => student.course);
-        return `${heading("Assignments", "Assign individual work to a registered student, then review and mark their submission.", `<button class="primary-button" data-action="create-assignment" ${hasStudents ? "" : "disabled"}>${icons.plus} Create assignment</button>`)}${state.assignments.length ? `<div class="grid department-grid">${state.assignments.map(assignment => assignmentCard(assignment, true)).join("")}</div>` : '<section class="card section-card"><div class="empty-state">No assignments created yet. Choose a registered student when you create one.</div></section>'}`;
+        const course = state.authUser && state.authUser.course;
+        const hasStudents = state.students.some(student => student.course === course);
+        const assignments = state.assignments.filter(assignment => assignment.course === course);
+        return `${heading("Assignments", "Assign work to your students, then review and mark their submissions.", `<button class="primary-button" data-action="create-assignment" ${hasStudents ? "" : "disabled"}>${icons.plus} Create assignment</button>`)}${assignments.length ? `<div class="grid department-grid">${assignments.map(assignment => assignmentCard(assignment, true)).join("")}</div>` : '<section class="card section-card"><div class="empty-state">No assignments have been created for your course yet.</div></section>'}`;
       }
       const course = state.authUser && state.authUser.course;
       const assignments = state.assignments.filter(assignment =>
@@ -334,7 +369,7 @@ const icons = {
           ? "No courses added yet. Add courses one at a time from the approved list."
           : state.role === "student"
             ? "No course has been assigned to your profile yet. Please contact your administrator."
-            : "No courses have been added to the institution catalog yet.";
+            : "The administrator has not assigned a course to your faculty account.";
         return `<section class="card section-card"><div class="empty-state">${message}</div></section>`;
       }
       return `<div class="grid department-grid">${courses.map(course => {
@@ -346,8 +381,10 @@ const icons = {
       if (state.role === "admin") {
         return `${heading("Courses", `Add up to six courses. ${state.courses.length} of 6 added.`, state.courses.length < 6 ? `<button class="primary-button" data-action="add-course">${icons.plus} Add course</button>` : "")}${courseList(state.courses)}`;
       }
-      const courses = state.role === "student" ? [state.authUser && state.authUser.course].filter(Boolean) : state.courses;
-      return `${heading("My courses", state.role === "student" ? "Your institution-registered course." : "Courses available for teaching materials.")}${courseList(courses)}`;
+      const courses = state.role === "student" || state.role === "faculty"
+        ? [state.authUser && state.authUser.course].filter(Boolean)
+        : state.courses;
+      return `${heading("My courses", state.role === "student" ? "Your institution-registered course." : "Your assigned course.")}${courseList(courses)}`;
     }
     function supportPage() {
       const headingTitle = state.role === "admin" ? "Support requests" : "Student support";
@@ -358,6 +395,7 @@ const icons = {
       if (state.page === "Study materials") return materialsPage();
       if (state.page === "Courses" || state.page === "My courses") return coursesPage();
       if (state.page === "Students") return state.role === "admin" ? studentsPage() : facultyStudentsPage();
+      if (state.page === "Faculty" && state.role === "admin") return facultyPage();
       if (state.page === "Assignments") return assignmentsPage();
       if (state.page === "Course reviews") return courseReviewsPage();
       if (state.page === "Support") return supportPage();
@@ -403,10 +441,12 @@ const icons = {
       document.querySelectorAll('[data-action="upload"]').forEach(button => button.addEventListener("click", openUploadModal));
       document.querySelectorAll('[data-action="add-course"]').forEach(button => button.addEventListener("click", openCourseModal));
       document.querySelectorAll('[data-action="register-student"]').forEach(button => button.addEventListener("click", openStudentRegistrationModal));
+      document.querySelectorAll('[data-action="add-faculty"]').forEach(button => button.addEventListener("click", openFacultyRegistrationModal));
       bindAssignmentActions();
       const reviewForm = document.getElementById("course-review-form");
       if (reviewForm) reviewForm.addEventListener("submit", saveCourseReview);
       bindStudentActions();
+      bindFacultyActions();
       bindDownloads();
       bindDeleteActions();
       document.querySelectorAll('[data-action="help-topic"]').forEach(button => button.addEventListener("click", () => {
@@ -425,8 +465,10 @@ const icons = {
         const update = () => {
           const query = materialSearch.value.trim().toLowerCase();
           const type = filter.value;
-          const studentCourse = state.role === "student" && state.authUser ? state.authUser.course : null;
-          const available = studentCourse ? state.materials.filter(item => item.course === studentCourse) : state.materials;
+          const scopedCourse = (state.role === "student" || state.role === "faculty") && state.authUser ? state.authUser.course : null;
+          const available = state.role === "student" || state.role === "faculty"
+            ? state.materials.filter(item => item.course === scopedCourse)
+            : state.materials;
           const results = available.filter(item => `${item.title} ${item.course} ${item.type}`.toLowerCase().includes(query) && (type === "all" || item.type === type));
           document.getElementById("materials-results").innerHTML = materialRows(results);
           bindDownloads();
@@ -475,6 +517,17 @@ const icons = {
       document.querySelectorAll('[data-action="edit-student"]').forEach(button => button.addEventListener("click", () => openStudentEditModal(Number(button.dataset.index))));
       document.querySelectorAll('[data-action="delete-student"]').forEach(button => button.addEventListener("click", () => deleteStudent(Number(button.dataset.index))));
     }
+    function bindFacultyActions() {
+      document.querySelectorAll('[data-action="delete-faculty"]').forEach(button => button.addEventListener("click", () => {
+        const index = Number(button.dataset.index);
+        const faculty = state.faculties[index];
+        if (!faculty || !window.confirm(`Remove faculty account for ${faculty.name}?`)) return;
+        state.faculties.splice(index, 1);
+        localStorage.setItem("studentcare-faculties", JSON.stringify(state.faculties));
+        renderShell();
+        showToast("Faculty account removed.");
+      }));
+    }
     function bindAssignmentActions() {
       document.querySelectorAll('[data-action="create-assignment"]').forEach(button => button.addEventListener("click", openAssignmentModal));
       document.querySelectorAll('[data-action="review-submissions"]').forEach(button => button.addEventListener("click", () => openSubmissionReview(button.dataset.assignmentId)));
@@ -490,12 +543,12 @@ const icons = {
       showToast("Student record deleted.");
     }
     function openUploadModal() {
-      if (!state.courses.length) {
-        showToast("The administrator must add a course before faculty can upload materials.");
+      const course = state.authUser && state.authUser.course;
+      if (!course) {
+        showToast("The administrator must assign you a course before you can upload materials.");
         return;
       }
-      const options = state.courses.map(course => `<option value="${esc(course)}">${esc(course)}</option>`).join("");
-      document.getElementById("overlay-root").innerHTML = `<div class="modal-backdrop" id="modal-backdrop"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div class="modal-head"><div><h2 id="modal-title">Upload study material</h2><p>Share a resource with students in your course.</p></div><button class="close-button" data-close-modal aria-label="Close">×</button></div><form id="upload-form"><div class="form-field"><label for="material-title">Material title</label><input id="material-title" name="title" placeholder="Enter a material title" required maxlength="90"></div><div class="form-field"><label for="material-course">Course</label><select id="material-course" name="course" required>${options}</select></div><div class="form-field"><label for="material-type">Resource type</label><select id="material-type" name="type"><option>PDF</option><option>Slides</option><option>Notes</option><option>Link</option></select></div><div class="form-field"><label for="material-file">Choose a file</label><input id="material-file" name="file" type="file" accept=".pdf,.ppt,.pptx,.doc,.docx,.txt" required></div><div class="form-actions"><button type="button" class="secondary-button" data-close-modal>Cancel</button><button class="primary-button" type="submit">Share material</button></div></form></section></div>`;
+      document.getElementById("overlay-root").innerHTML = `<div class="modal-backdrop" id="modal-backdrop"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div class="modal-head"><div><h2 id="modal-title">Upload study material</h2><p>Share a resource with students in your course.</p></div><button class="close-button" data-close-modal aria-label="Close">×</button></div><form id="upload-form"><div class="form-field"><label for="material-title">Material title</label><input id="material-title" name="title" placeholder="Enter a material title" required maxlength="90"></div><div class="form-field"><label for="material-course">Course</label><input id="material-course" value="${esc(course)}" disabled><input name="course" type="hidden" value="${esc(course)}"></div><div class="form-field"><label for="material-type">Resource type</label><select id="material-type" name="type"><option>PDF</option><option>Slides</option><option>Notes</option><option>Link</option></select></div><div class="form-field"><label for="material-file">Choose a file</label><input id="material-file" name="file" type="file" accept=".pdf,.ppt,.pptx,.doc,.docx,.txt" required></div><div class="form-actions"><button type="button" class="secondary-button" data-close-modal>Cancel</button><button class="primary-button" type="submit">Share material</button></div></form></section></div>`;
       bindModalClose();
       document.getElementById("upload-form").addEventListener("submit", event => {
         event.preventDefault();
@@ -526,6 +579,45 @@ const icons = {
         showToast(`“${fileName}” is now available in the materials list.`);
       });
       document.getElementById("material-title").focus();
+    }
+    function openFacultyRegistrationModal() {
+      const availableCourses = state.courses.filter(course => !state.faculties.some(faculty => faculty.course === course));
+      if (!availableCourses.length) {
+        showToast("Add an available course before registering another faculty member.");
+        return;
+      }
+      const options = availableCourses.map(course => `<option value="${esc(course)}">${esc(course)}</option>`).join("");
+      document.getElementById("overlay-root").innerHTML = `<div class="modal-backdrop" id="modal-backdrop"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div class="modal-head"><div><h2 id="modal-title">Add a faculty member</h2><p>Create a faculty sign-in and assign one course.</p></div><button class="close-button" data-close-modal aria-label="Close">×</button></div><form id="faculty-registration-form"><div class="form-field"><label for="faculty-name">Faculty name</label><input id="faculty-name" name="name" required maxlength="70"></div><div class="form-field"><label for="faculty-subject">Subject</label><input id="faculty-subject" name="subject" required maxlength="70" placeholder="e.g. Mathematics"></div><div class="form-field"><label for="faculty-course">Assigned course</label><select id="faculty-course" name="course" required>${options}</select></div><div class="form-field"><label for="faculty-email">Email address</label><input id="faculty-email" name="email" type="email" required maxlength="100" autocomplete="username"></div><div class="form-field"><label for="faculty-password">Password</label><input id="faculty-password" name="password" type="password" required minlength="6" autocomplete="new-password"></div><p class="auth-switch">Demo only: faculty accounts are saved in this browser. Use server-side authentication before production.</p><p class="auth-error" id="faculty-registration-error" role="alert"></p><div class="form-actions"><button type="button" class="secondary-button" data-close-modal>Cancel</button><button class="primary-button" type="submit">Add faculty</button></div></form></section></div>`;
+      bindModalClose();
+      document.getElementById("faculty-registration-form").addEventListener("submit", event => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        const faculty = {
+          id: `faculty-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          name: String(data.get("name")).trim(),
+          course: String(data.get("course")),
+          subject: String(data.get("subject")).trim(),
+          email: String(data.get("email")).trim().toLowerCase(),
+          password: String(data.get("password"))
+        };
+        const duplicateEmail = state.faculties.some(existing => existing.email.toLowerCase() === faculty.email);
+        const courseTaken = state.faculties.some(existing => existing.course === faculty.course);
+        if (!faculty.name || !faculty.subject || duplicateEmail || courseTaken) {
+          document.getElementById("faculty-registration-error").textContent = !faculty.name || !faculty.subject
+            ? "Enter the faculty member’s name and subject."
+            : duplicateEmail
+              ? "A faculty account already uses this email."
+              : "This course is already assigned to another faculty member.";
+          return;
+        }
+        state.faculties.push(faculty);
+        localStorage.setItem("studentcare-faculties", JSON.stringify(state.faculties));
+        document.getElementById("overlay-root").innerHTML = "";
+        state.page = "Faculty";
+        renderShell();
+        showToast(`${faculty.name} added as faculty for ${faculty.course}.`);
+      });
+      document.getElementById("faculty-name").focus();
     }
     function openCourseModal() {
       if (state.courses.length >= 6) {
@@ -562,7 +654,7 @@ const icons = {
         return;
       }
       const options = state.courses.map(course => `<option value="${esc(course)}">${esc(course)}</option>`).join("");
-      document.getElementById("overlay-root").innerHTML = `<div class="modal-backdrop" id="modal-backdrop"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div class="modal-head"><div><h2 id="modal-title">Register a student</h2><p>Enter one student and assign a course.</p></div><button class="close-button" data-close-modal aria-label="Close">×</button></div><form id="student-registration-form"><div class="form-field"><label for="student-name">Full name</label><input id="student-name" name="name" required maxlength="70"></div><div class="form-field"><label for="student-id">Student ID</label><input id="student-id" name="id" required maxlength="24"></div><div class="form-field"><label for="student-email">Student email</label><input id="student-email" name="email" type="email" required maxlength="100"></div><div class="form-field"><label for="student-course">Course</label><select id="student-course" name="course" required>${options}</select></div><p class="auth-error" id="registration-error" role="alert"></p><div class="form-actions"><button type="button" class="secondary-button" data-close-modal>Cancel</button><button class="primary-button" type="submit">Register student</button></div></form></section></div>`;
+      document.getElementById("overlay-root").innerHTML = `<div class="modal-backdrop" id="modal-backdrop"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div class="modal-head"><div><h2 id="modal-title">Register a student</h2><p>Enter one student and assign a course.</p></div><button class="close-button" data-close-modal aria-label="Close">×</button></div><form id="student-registration-form"><div class="form-field"><label for="student-name">Full name</label><input id="student-name" name="name" required maxlength="70"></div><div class="form-field"><label for="student-id">Student ID</label><input id="student-id" name="id" required maxlength="24"></div><div class="form-field"><label for="student-email">Student email</label><input id="student-email" name="email" type="email" required maxlength="100"></div><div class="form-field"><label for="student-course">Course</label><select id="student-course" name="course" required>${options}</select></div><div class="form-field"><label for="student-start-date">Start date (optional)</label><input id="student-start-date" name="startDate" type="date"></div><div class="form-field"><label for="student-end-date">End date (optional)</label><input id="student-end-date" name="endDate" type="date"></div><p class="auth-error" id="registration-error" role="alert"></p><div class="form-actions"><button type="button" class="secondary-button" data-close-modal>Cancel</button><button class="primary-button" type="submit">Register student</button></div></form></section></div>`;
       bindModalClose();
       document.getElementById("student-registration-form").addEventListener("submit", event => {
         event.preventDefault();
@@ -571,8 +663,14 @@ const icons = {
           name: String(data.get("name")).trim(),
           id: String(data.get("id")).trim(),
           email: String(data.get("email")).trim().toLowerCase(),
-          course: String(data.get("course"))
+          course: String(data.get("course")),
+          startDate: String(data.get("startDate") || ""),
+          endDate: String(data.get("endDate") || "")
         };
+        if (student.startDate && student.endDate && student.startDate > student.endDate) {
+          document.getElementById("registration-error").textContent = "The end date must be on or after the start date.";
+          return;
+        }
         const duplicate = state.students.some(existing => existing.id.toLowerCase() === student.id.toLowerCase() || existing.email.toLowerCase() === student.email);
         if (duplicate) {
           document.getElementById("registration-error").textContent = "A student with that ID or email is already registered.";
@@ -594,7 +692,7 @@ const icons = {
         `<option value="" ${student.course ? "" : "selected"}>Unassigned</option>`,
         ...state.courses.map(course => `<option value="${esc(course)}" ${student.course === course ? "selected" : ""}>${esc(course)}</option>`)
       ].join("");
-      document.getElementById("overlay-root").innerHTML = `<div class="modal-backdrop" id="modal-backdrop"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div class="modal-head"><div><h2 id="modal-title">Edit student record</h2><p>Update this student’s details and course.</p></div><button class="close-button" data-close-modal aria-label="Close">×</button></div><form id="student-edit-form"><div class="form-field"><label for="edit-student-name">Full name</label><input id="edit-student-name" name="name" value="${esc(student.name)}" required maxlength="70"></div><div class="form-field"><label for="edit-student-id">Student ID</label><input id="edit-student-id" name="id" value="${esc(student.id)}" required maxlength="24"></div><div class="form-field"><label for="edit-student-email">Student email</label><input id="edit-student-email" name="email" type="email" value="${esc(student.email)}" required maxlength="100"></div><div class="form-field"><label for="edit-student-course">Course</label><select id="edit-student-course" name="course">${courseOptionsHtml}</select></div><p class="auth-error" id="student-edit-error" role="alert"></p><div class="form-actions"><button type="button" class="secondary-button" data-close-modal>Cancel</button><button class="primary-button" type="submit">Save changes</button></div></form></section></div>`;
+      document.getElementById("overlay-root").innerHTML = `<div class="modal-backdrop" id="modal-backdrop"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div class="modal-head"><div><h2 id="modal-title">Edit student record</h2><p>Update this student’s details and course.</p></div><button class="close-button" data-close-modal aria-label="Close">×</button></div><form id="student-edit-form"><div class="form-field"><label for="edit-student-name">Full name</label><input id="edit-student-name" name="name" value="${esc(student.name)}" required maxlength="70"></div><div class="form-field"><label for="edit-student-id">Student ID</label><input id="edit-student-id" name="id" value="${esc(student.id)}" required maxlength="24"></div><div class="form-field"><label for="edit-student-email">Student email</label><input id="edit-student-email" name="email" type="email" value="${esc(student.email)}" required maxlength="100"></div><div class="form-field"><label for="edit-student-course">Course</label><select id="edit-student-course" name="course">${courseOptionsHtml}</select></div><div class="form-field"><label for="edit-student-start-date">Start date (optional)</label><input id="edit-student-start-date" name="startDate" type="date" value="${esc(student.startDate || "")}"></div><div class="form-field"><label for="edit-student-end-date">End date (optional)</label><input id="edit-student-end-date" name="endDate" type="date" value="${esc(student.endDate || "")}"></div><p class="auth-error" id="student-edit-error" role="alert"></p><div class="form-actions"><button type="button" class="secondary-button" data-close-modal>Cancel</button><button class="primary-button" type="submit">Save changes</button></div></form></section></div>`;
       bindModalClose();
       document.getElementById("student-edit-form").addEventListener("submit", event => {
         event.preventDefault();
@@ -604,8 +702,14 @@ const icons = {
           name: String(data.get("name")).trim(),
           id: String(data.get("id")).trim(),
           email: String(data.get("email")).trim().toLowerCase(),
-          course: String(data.get("course"))
+          course: String(data.get("course")),
+          startDate: String(data.get("startDate") || ""),
+          endDate: String(data.get("endDate") || "")
         };
+        if (updatedStudent.startDate && updatedStudent.endDate && updatedStudent.startDate > updatedStudent.endDate) {
+          document.getElementById("student-edit-error").textContent = "The end date must be on or after the start date.";
+          return;
+        }
         const duplicate = state.students.some((existing, existingIndex) =>
           existingIndex !== index &&
           (existing.id.toLowerCase() === updatedStudent.id.toLowerCase() || existing.email.toLowerCase() === updatedStudent.email)
@@ -624,9 +728,10 @@ const icons = {
       document.getElementById("edit-student-name").focus();
     }
     function openAssignmentModal() {
-      const eligibleStudents = state.students.filter(student => student.course);
+      const course = state.authUser && state.authUser.course;
+      const eligibleStudents = state.students.filter(student => student.course === course);
       if (!eligibleStudents.length) {
-        showToast("Register students and assign them a course before creating assignments.");
+        showToast("There are no students registered in your assigned course yet.");
         return;
       }
       const studentOptions = eligibleStudents.map(student => `<option value="${esc(student.id)}">${esc(student.name)} · ${esc(student.id)} · ${esc(student.course)}</option>`).join("");
@@ -645,6 +750,7 @@ const icons = {
           studentId: student.id,
           studentName: student.name,
           course: student.course,
+          facultyId: state.authUser.id,
           title: String(data.get("title")).trim(),
           instructions: String(data.get("instructions")).trim(),
           dueDate: String(data.get("dueDate")),
@@ -693,7 +799,7 @@ const icons = {
           state.submissions.push(submission);
         }
         localStorage.setItem("studentcare-submissions", JSON.stringify(state.submissions.map(({ fileUrl, ...saved }) => saved)));
-        addNotification("faculty", null, `${state.authUser.name} submitted "${assignment.title}" for ${assignment.course}.`, "Assignments");
+        addNotification("faculty", assignment.facultyId || null, `${state.authUser.name} submitted "${assignment.title}" for ${assignment.course}.`, "Assignments");
         document.getElementById("overlay-root").innerHTML = "";
         renderShell();
         showToast("Assignment submitted successfully.");
@@ -701,7 +807,7 @@ const icons = {
     }
     function openSubmissionReview(assignmentId) {
       const assignment = state.assignments.find(item => item.id === assignmentId);
-      if (!assignment) return;
+      if (!assignment || (state.role === "faculty" && assignment.course !== (state.authUser && state.authUser.course))) return;
       const submissions = state.submissions.filter(item => item.assignmentId === assignmentId);
       const submissionContent = submissions.length ? submissions.map(submission => `<article class="submission-review"><div class="submission-student"><strong>${esc(submission.studentName)}</strong><span>${esc(submission.studentEmail)} · Submitted ${new Date(submission.submittedAt).toLocaleString()}</span><span class="submission-file">File: ${esc(submission.filename)}${submission.fileUrl ? ` · <a href="${esc(submission.fileUrl)}" download="${esc(submission.filename)}">Download</a>` : " · File needs to be uploaded again after a page reload."}</span></div><div class="mark-fields"><div class="form-field"><label for="grade-${esc(submission.id)}">Mark (0–100)</label><input id="grade-${esc(submission.id)}" type="number" min="0" max="100" step="1" value="${submission.grade === null || submission.grade === undefined ? "" : esc(submission.grade)}" placeholder="Not marked"></div><div class="form-field"><label for="feedback-${esc(submission.id)}">Feedback</label><textarea id="feedback-${esc(submission.id)}" maxlength="800" placeholder="Feedback for the student">${esc(submission.feedback || "")}</textarea></div><button class="primary-button" data-action="mark-submission" data-submission-id="${esc(submission.id)}">Save mark & feedback</button></div></article>`).join("") : '<div class="empty-state">No students have submitted this assignment yet.</div>';
       document.getElementById("overlay-root").innerHTML = `<div class="modal-backdrop" id="modal-backdrop"><section class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div class="modal-head"><div><h2 id="modal-title">Review submissions</h2><p>${esc(assignment.title)} · ${esc(assignment.course)}</p></div><button class="close-button" data-close-modal aria-label="Close">×</button></div><div class="submission-list">${submissionContent}</div></section></div>`;
